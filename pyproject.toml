@@ -8,3 +8,6 @@ version = "0.1.0"
 
 [project.scripts]
 stork = "stork:main"
+
+[tool.setuptools]
+py-modules = ["stork"]

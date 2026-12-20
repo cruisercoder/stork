@@ -26,7 +26,7 @@ Misc Notes:
 
 - stork.py currently does not require additional dependencies (python or otherwise)
 - file based configration typically comes from a file called
-- stork.json in cwd
+- stork.toml in cwd
 - logs of the install are stored in ~/.third_party_lib/log (if enabled)
 
 ## install with pip
@@ -50,7 +50,7 @@ uv pip install --system .
 
 uv system install with link to deelopment version
 ```sh
-uv pip install -e .
+uv pip install --system -e .
 ```
 
 ## command line example 
@@ -65,14 +65,13 @@ stork fmt --reset # force reset of all steps
 
 ## config example
 
-```json
-{
-  "name":"fmt",
-  "version": "9.1.0",
-  "download_url":  "https://github.com/fmtlib/fmt/archive/$version.tar.gz",
-  "build_type": "cmake",
-  "install_root_dir": "$workspace/lib"
-}
+```toml
+[fmt]
+version = "12.1.0"
+profile = "library"
+download_url = "https://github.com/fmtlib/fmt/archive/$version.tar.gz"
+build_type = "cmake"
+static = true
 ```
 
 ## install configuration guide
