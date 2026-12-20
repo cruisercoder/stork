@@ -13,6 +13,7 @@ from string import Template
 
 stages = [
     'download',
+    'unpack',
     'build_pre',
     'configure',
     'build',
@@ -190,14 +191,6 @@ def stork_single(name, packages, config, context, profiles):
 
     do_package(ctx)
 
-def get_config_default(config, name, default=None):
-    return config[name] if name in config else default
-
-def get_list_config_default(config, name, default=[]):
-    if not name in config:
-       return default;
-    value = config[name]
-    return value if isinstance(value,list) else [value]
 
 def do_package(ctx):
     name = ctx['name']
@@ -206,6 +199,19 @@ def do_package(ctx):
     install_dir = ctx['install_dir']
     install_type = ctx['install_type']
     install_root_type = ctx['install_root_type']
+    build_pre_command = ctx['build_pre_command']
+
+    if check_stamp(ctx, "download"):
+        do_download(ctx)
+        stamp(ctx,'download')
+
+    if check_stamp(ctx, "unpack"):
+        do_unpack(ctx)
+        stamp(ctx,'unpack')
+
+    if build_pre_command and check_stamp(ctx, "build_pre"):
+        do_build_pre(ctx)
+        stamp(ctx,'build_pre')
 
     if check_stamp(ctx, "build"):
         do_build(ctx)
@@ -224,32 +230,62 @@ def do_download(ctx):
     chdir(download_dir)
     download_dispatch[download_type](ctx)
 
-def do_build(ctx):
+def do_unpack(ctx):
     name = ctx['name']
     download_dir = ctx['download_dir']
     build_dir = ctx['build_dir']
-    build_subdir = ctx['build_subdir']
     unpack_type = ctx['unpack_type']
-    build_type = ctx['build_type']
-    build_pre_command = ctx['build_pre_command']
-
-    if check_stamp(ctx, "download"):
-        do_download(ctx)
-        stamp(ctx,'download')
 
     remkdirs(build_dir)
 
     if unpack_type:
         unpack_dispatch[unpack_type](ctx)
 
+def do_configure(ctx):
+    name = ctx['name']
+    resolver = ctx['build_args_resolver']
+    abs_install_dir = os.path.abspath(ctx['install_dir'])
+    build_options = ctx['build_options']
+
+    args = []
+    args.extend(ctx['build_args'])
+    
+    if isinstance(build_options, dict):
+        flags = {}
+        flags.update(build_options)
+        args.extend(["{}={}".format(k,v) if v else k for (k,v) in flags.items()]);
+    elif isinstance(build_options, list):
+        args.extend(build_options)
+
+    env = ctx['build_env'] 
+    renv = {k:resolver(v) for (k,v) in env.items()}
+
+    #run_env(ctx, renv, './configure',"--prefix={}".format(abs_install_dir), args)
+
+    # TODO, fix
+    l = ['./configure',"--prefix={}".format(abs_install_dir)]
+    if args:
+       l.extend(args)
+
+    # TODO: fix
+    if ctx['name'] == "curl" and platform.system() == "Darwin":
+        l.append("--with-secure-transport")
+    else:
+        l.append("--with-openssl")
+
+    cmd = " ".join(l)
+    run_shell(ctx, cmd)
+
+
+def do_build(ctx):
+    name = ctx['name']
+    build_dir = ctx['build_dir']
+    build_subdir = ctx['build_subdir']
+    build_type = ctx['build_type']
+
     if build_type:
         chdir(build_dir)
         chdir(get_package_dir("."))
-
-        if build_pre_command and check_stamp(ctx, "build_pre"):
-            do_pre_build(ctx)
-            stamp(ctx,'build_pre')
-
         if build_type in build_dispatch:
             if build_subdir:
                chdir(build_subdir)
@@ -303,9 +339,11 @@ def unpack_clone(ctx):
         chdir(source_dir)
         run(ctx, 'git', 'checkout', commit_hash)
 
-def do_pre_build(ctx):
-    name = ctx['name']
+def do_build_pre(ctx):
+    build_dir = ctx['build_dir']
     build_pre_command = ctx['build_pre_command']
+    chdir(build_dir)
+    chdir(get_package_dir("."))
     run_shell(ctx,build_pre_command)
 
 def build_make(ctx):
@@ -358,42 +396,6 @@ def install_copy(ctx):
         filt = None
 
     CopyTree(filt=filt, path_map=path_map).copy(source_dir, install_dir)
-
-def do_configure(ctx):
-    name = ctx['name']
-    resolver = ctx['build_args_resolver']
-    abs_install_dir = os.path.abspath(ctx['install_dir'])
-    build_options = ctx['build_options']
-
-    args = []
-    args.extend(ctx['build_args'])
-    
-    if isinstance(build_options, dict):
-        flags = {}
-        flags.update(build_options)
-        args.extend(["{}={}".format(k,v) if v else k for (k,v) in flags.items()]);
-    elif isinstance(build_options, list):
-        args.extend(build_options)
-
-    env = ctx['build_env'] 
-    renv = {k:resolver(v) for (k,v) in env.items()}
-
-    #run_env(ctx, renv, './configure',"--prefix={}".format(abs_install_dir), args)
-
-    # TODO, fix
-    l = ['./configure',"--prefix={}".format(abs_install_dir)]
-    if args:
-       l.extend(args)
-
-
-    # TODO: fix
-    if ctx['name'] == "curl" and platform.system() == "Darwin":
-        l.append("--with-secure-transport")
-    else:
-        l.append("--with-openssl")
-
-    cmd = " ".join(l)
-    run_shell(ctx, cmd)
 
 
 #### dispatch functions
@@ -457,6 +459,7 @@ def install_command(ctx):
     cmd = Template(install_command).safe_substitute(install_dir = install_dir)
     run_shell(ctx,cmd)
 
+#### dispatch dictionary setup
 
 download_dispatch = {
     'http': download_http,
@@ -484,6 +487,14 @@ install_dispatch = {
 
 #### utility functions
 
+def get_config_default(config, name, default=None):
+    return config[name] if name in config else default
+
+def get_list_config_default(config, name, default=[]):
+    if not name in config:
+       return default;
+    value = config[name]
+    return value if isinstance(value,list) else [value]
 
 def run(ctx, *args):
     run_env(ctx, None, *args)
@@ -578,12 +589,11 @@ def check_stamp(ctx, stamp_name):
     stamp_dir = ctx['stamp_dir']
     stamp_path = get_stamp_path(stamp_dir, stamp_name)
     stamped = os.path.isfile(stamp_path)
-    if stamped:
-        print("stage {} already done".format(name, stamp_name))
-
     do = not stamped
 
-    if do:
+    if stamped:
+        print(f"STAGE {stamp_name.upper()} for {name} (already done)")
+    else:
         print(f"\nSTAGE {stamp_name.upper()} for {name}\n")
 
     return do
