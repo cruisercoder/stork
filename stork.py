@@ -150,6 +150,7 @@ def stork_single(name, packages, config, context, profiles):
         'version': version,
         'download_type': download_type,
         'download_url': get_download_url_list(config),
+        'commit_hash': get_config_default(conf, 'commit_hash'),
         'unpack_type': unpack_type,
         'build_type': build_type,
         'install_type': get_config_default(conf, 'install_type', build_type),
@@ -295,8 +296,12 @@ def unpack_clone(ctx):
     download_dir = ctx['download_dir']
     build_dir = ctx['build_dir']
     source_dir = get_package_dir(download_dir)
+    commit_hash = ctx['commit_hash']
     symlink(source_dir, "{}/{}".format(build_dir,name))
 
+    if commit_hash: 
+        chdir(source_dir)
+        run(ctx, 'git', 'checkout', commit_hash)
 
 def do_pre_build(ctx):
     name = ctx['name']
@@ -579,7 +584,7 @@ def check_stamp(ctx, stamp_name):
     do = not stamped
 
     if do:
-        print(f"\nSTAGE {stamp_name.upper()}\n")
+        print(f"\nSTAGE {stamp_name.upper()} for {name}\n")
 
     return do
 
