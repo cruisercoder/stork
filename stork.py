@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
 
 import os
 import platform
@@ -6,12 +6,13 @@ import re
 import sys
 import shutil
 import subprocess
-import json
+import tomllib
 import argparse
 from pathlib import Path
 from string import Template
 
-stages = ['download',
+stages = [
+    'download',
     'build_pre',
     'configure',
     'build',
@@ -38,7 +39,7 @@ def main():
     parser.add_argument(
         "-c", "--config",
         type=Path,
-        default= "stork.json", 
+        default="stork.toml",
         help="Path to configuration file (default: %(default)s)")
     parser.add_argument('--show', action='store_true', help='show command output instead of file log')
     parser.add_argument('--reinstall', action='store_true', help='reinstall package')
@@ -48,7 +49,9 @@ def main():
     parser.add_argument('names', nargs='*', help='package names to install')
     args = parser.parse_args()
 
-    options = {
+    # get the workspace dir early before it changes
+
+    context = {
         'config': args.config,
         'names': args.names,
         'show': args.show,
@@ -56,38 +59,40 @@ def main():
         'rebuild': args.rebuild,
         'reset': args.reset,
         'enable': args.enable,
+        'workspace_dir': get_workspace_dir()
     }
 
     config_path = args.config
     print("using config file {}\n".format(config_path))
-    f = open(config_path, 'r')
-    configs = json.load(f)
+    with open(config_path, 'rb') as f:
+        packages = tomllib.load(f)
 
-    install(configs, options)
+    stork(packages, context)
 
 
-
-def install(arg, options):
-    # get the workspace dir early before it changes
+def stork(packages, context):
     workspace_dir = get_workspace_dir()
 
-    if isinstance(arg,list):
-        install_list(arg, options, profiles, workspace_dir)
-        return 
-    install_single(arg, options, profiles, workspace_dir)
-
-def install_list(configs, options, profiles, workspace_dir):
-    for config in configs:
-        install_single(config, configs, options, profiles, workspace_dir)
-
-def install_single(config, configs, options, profiles, workspace_dir):
-    name = config['name']
-    names = options['names']
-
-    if len(names)!=0 and not name in names:
+    names = context['names']
+    if names:
+        stork_list(packages, context, names)
         return
 
-    enable = get_config_default(config, 'enable' ,True) or options['enable']
+    # otherwise install all
+    for name, config in packages.items():
+        stork_single(name, packages, config, context, profiles)
+
+def stork_list(packages, context, names):
+        for name in names:
+            if not name in packages:
+                raise Exception("name {} not a package, packages: {}"
+                    .format(name, ", ".join(list(packages))))
+            stork_single(name, packages, packages[name], context, profiles)
+
+def stork_single(name, packages, config, context, profiles):
+
+    workspace_dir = context['workspace_dir']
+    enable = get_config_default(config, 'enable' ,True) or context['enable']
 
     if not enable:
         print("package {} disabled, skipping".format(name))
@@ -134,14 +139,14 @@ def install_single(config, configs, options, profiles, workspace_dir):
     else:
         raise Exception("unknown install_root_type: {}".format(install_root_type));
 
-    context = {
+    ctx = {
         'name': name,
-        'configs': configs,
         'config': conf,
-        'reset': options['reset'],
-        'reinstall': options['reinstall'] or options['rebuild'] or options['reset'],
-        'rebuild': options['rebuild'] or options['reset'],
-        'enable_log': get_config_default(conf, 'enable_log', not options['show']),
+        'packages': packages,
+        'reset': context['reset'],
+        'reinstall': context['reinstall'] or context['rebuild'] or context['reset'],
+        'rebuild': context['rebuild'] or context['reset'],
+        'enable_log': get_config_default(conf, 'enable_log', not context['show']),
         'version': version,
         'download_type': download_type,
         'download_url': get_download_url_list(config),
@@ -172,19 +177,17 @@ def install_single(config, configs, options, profiles, workspace_dir):
         'deps': get_config_default(conf, 'deps', []),
     }
 
-    resolve_stamps(context)
+    resolve_stamps(ctx)
 
-    context['build_args_resolver'] = Resolver(context, args_resolver)
-    context['build_env_resolver'] = Resolver(context, env_resolver)
+    ctx['build_args_resolver'] = Resolver(ctx, args_resolver)
+    ctx['build_env_resolver'] = Resolver(ctx, env_resolver)
 
-    enable_log = context['enable_log']
-    log_dir = context['log_dir'] = "{}/log".format(tpl_root_dir)
-    log_path = context['log_path'] = "{}/{}.log".format(log_dir, name)
-    context['logfile'] = log_open(log_path) if enable_log else None
+    enable_log = ctx['enable_log']
+    log_dir = ctx['log_dir'] = "{}/log".format(tpl_root_dir)
+    log_path = ctx['log_path'] = "{}/{}.log".format(log_dir, name)
+    ctx['logfile'] = log_open(log_path) if enable_log else None
 
-    if check_stamp(context, "install"):
-        do_install(context)
-        stamp(context,'install')
+    do_package(ctx)
 
 def get_config_default(config, name, default=None):
     return config[name] if name in config else default
@@ -195,137 +198,148 @@ def get_list_config_default(config, name, default=[]):
     value = config[name]
     return value if isinstance(value,list) else [value]
 
-def do_install(context):
-    name = context['name']
-    build_dir = context['build_dir']
-    build_subdir = context['build_subdir']
-    install_dir = context['install_dir']
-    install_type = context['install_type']
-    install_root_type = context['install_root_type']
+def do_package(ctx):
+    name = ctx['name']
+    build_dir = ctx['build_dir']
+    build_subdir = ctx['build_subdir']
+    install_dir = ctx['install_dir']
+    install_type = ctx['install_type']
+    install_root_type = ctx['install_root_type']
 
-    if check_stamp(context, "build"):
-        do_build(context)
-        stamp(context,'build')
+    if check_stamp(ctx, "build"):
+        do_build(ctx)
+        stamp(ctx,'build')
 
-    if install_root_type == "separate":
-        remkdirs(install_dir)
+    if check_stamp(ctx, "install"):
+        do_install(ctx)
+        stamp(ctx,'install')
 
-    if install_type:
-        chdir(get_install_source_dir(context))
-        if build_subdir:
-            chdir(build_subdir)
-        install_dispatch[install_type](context)
-    else:
-        print("no install step")
+def do_download(ctx):
+    name = ctx['name']
+    download_type = ctx['download_type']
+    download_dir = ctx['download_dir']
 
-    print("library named {} installed at {}".format(name,install_dir))
+    remkdirs(download_dir)
+    chdir(download_dir)
+    download_dispatch[download_type](ctx)
 
-def do_build(context):
-    name = context['name']
-    download_dir = context['download_dir']
-    build_dir = context['build_dir']
-    build_subdir = context['build_subdir']
-    unpack_type = context['unpack_type']
-    build_type = context['build_type']
-    build_pre_command = context['build_pre_command']
+def do_build(ctx):
+    name = ctx['name']
+    download_dir = ctx['download_dir']
+    build_dir = ctx['build_dir']
+    build_subdir = ctx['build_subdir']
+    unpack_type = ctx['unpack_type']
+    build_type = ctx['build_type']
+    build_pre_command = ctx['build_pre_command']
 
-    if check_stamp(context, "download"):
-        do_download(context)
-        stamp(context,'download')
-
-    print("\nBUILDING {}".format(name))
+    if check_stamp(ctx, "download"):
+        do_download(ctx)
+        stamp(ctx,'download')
 
     remkdirs(build_dir)
 
     if unpack_type:
-        unpack_dispatch[unpack_type](context)
+        unpack_dispatch[unpack_type](ctx)
 
     if build_type:
         chdir(build_dir)
         chdir(get_package_dir("."))
 
-        if build_pre_command and check_stamp(context, "build_pre"):
-            do_pre_build(context)
-            stamp(context,'build_pre')
+        if build_pre_command and check_stamp(ctx, "build_pre"):
+            do_pre_build(ctx)
+            stamp(ctx,'build_pre')
 
         if build_type in build_dispatch:
             if build_subdir:
                chdir(build_subdir)
-            build_dispatch[context['build_type']](context)
+            build_dispatch[ctx['build_type']](ctx)
     else:
         print("no build step")
        
-def do_download(context):
-    name = context['name']
-    download_type = context['download_type']
-    download_dir = context['download_dir']
 
-    remkdirs(download_dir)
-    chdir(download_dir)
-    download_dispatch[download_type](context)
+def do_install(ctx):
+    name = ctx['name']
+    build_dir = ctx['build_dir']
+    build_subdir = ctx['build_subdir']
+    install_dir = ctx['install_dir']
+    install_type = ctx['install_type']
+    install_root_type = ctx['install_root_type']
 
-def download_http(context):
-    for url in context['download_url']:
-        fetch(context, url)
+    if install_root_type == "separate":
+        remkdirs(install_dir)
 
-def download_clone(context):
-    for url in context['download_url']:
-        run(context, 'git', 'clone', url)
+    if install_type:
+        chdir(get_install_source_dir(ctx))
+        if build_subdir:
+            chdir(build_subdir)
+        install_dispatch[install_type](ctx)
+    else:
+        print("no install step")
 
-def unpack_archive(context):
-    unpack(context, context['download_dir'], context['build_dir'])
+    print("library named {} installed at {}".format(name,install_dir))
 
-def unpack_clone(context):
+def download_http(ctx):
+    for url in ctx['download_url']:
+        fetch(ctx, url)
+
+def download_clone(ctx):
+    for url in ctx['download_url']:
+        run(ctx, 'git', 'clone', url)
+
+def unpack_archive(ctx):
+    unpack(ctx, ctx['download_dir'], ctx['build_dir'])
+
+def unpack_clone(ctx):
     # for clone, just create a simlink in the build directory to the clone dir
-    name = context['name']
-    download_dir = context['download_dir']
-    build_dir = context['build_dir']
+    name = ctx['name']
+    download_dir = ctx['download_dir']
+    build_dir = ctx['build_dir']
     source_dir = get_package_dir(download_dir)
     symlink(source_dir, "{}/{}".format(build_dir,name))
 
 
-def do_pre_build(context):
-    name = context['name']
-    build_pre_command = context['build_pre_command']
-    run_shell(context,build_pre_command)
+def do_pre_build(ctx):
+    name = ctx['name']
+    build_pre_command = ctx['build_pre_command']
+    run_shell(ctx,build_pre_command)
 
-def build_make(context):
-    make_build(context)
+def build_make(ctx):
+    make_build(ctx)
 
-def build_cmake(context):
+def build_cmake(ctx):
     top = os.getcwd()
 
     #chdir("build-static")
-    #cmake_build(context, False)
+    #cmake_build(ctx, False)
 
     chdir(top)
     chdir("build")
-    cmake_build(context)
+    cmake_build(ctx)
 
-def build_pre_command(context):
-    cmd = context['build_pre_command']
-    run_shell(context,cmd)
+def build_pre_command(ctx):
+    cmd = ctx['build_pre_command']
+    run_shell(ctx,cmd)
 
-def build_command(context):
-    #run_shell(context, context['build_command'])
-    build_command = context['build_command']
-    install_dir = context['install_dir']
+def build_command(ctx):
+    #run_shell(ctx, ctx['build_command'])
+    build_command = ctx['build_command']
+    install_dir = ctx['install_dir']
     cores = os.cpu_count()
     cmd = Template(build_command).safe_substitute(install_dir = install_dir, cores = cores)
-    run_shell(context,cmd)
+    run_shell(ctx,cmd)
 
-def install_make(context):
-    run(context, 'make','install')
+def install_make(ctx):
+    run(ctx, 'make','install')
 
-def install_cmake(context):
+def install_cmake(ctx):
     chdir('build')
-    run(context, 'ninja','install')
+    run(ctx, 'ninja','install')
 
-def install_copy(context):
-    install_dir = context['install_dir']
-    pattern = context['install_copy_pattern']
-    install_copy_map_source = context['install_copy_map_source']
-    source_dir = get_install_source_dir(context)
+def install_copy(ctx):
+    install_dir = ctx['install_dir']
+    pattern = ctx['install_copy_pattern']
+    install_copy_map_source = ctx['install_copy_map_source']
+    source_dir = get_install_source_dir(ctx)
 
     if install_copy_map_source:
         path_map = source_path_map;
@@ -340,16 +354,14 @@ def install_copy(context):
 
     CopyTree(filt=filt, path_map=path_map).copy(source_dir, install_dir)
 
-def do_configure(context):
-    name = context['name']
-    resolver = context['build_args_resolver']
-    abs_install_dir = os.path.abspath(context['install_dir'])
-    build_options = context['build_options']
-
-    print("CONFIGURE {}".format(name))
+def do_configure(ctx):
+    name = ctx['name']
+    resolver = ctx['build_args_resolver']
+    abs_install_dir = os.path.abspath(ctx['install_dir'])
+    build_options = ctx['build_options']
 
     args = []
-    args.extend(context['build_args'])
+    args.extend(ctx['build_args'])
     
     if isinstance(build_options, dict):
         flags = {}
@@ -358,10 +370,10 @@ def do_configure(context):
     elif isinstance(build_options, list):
         args.extend(build_options)
 
-    env = context['build_env'] 
+    env = ctx['build_env'] 
     renv = {k:resolver(v) for (k,v) in env.items()}
 
-    #run_env(context, renv, './configure',"--prefix={}".format(abs_install_dir), args)
+    #run_env(ctx, renv, './configure',"--prefix={}".format(abs_install_dir), args)
 
     # TODO, fix
     l = ['./configure',"--prefix={}".format(abs_install_dir)]
@@ -370,38 +382,38 @@ def do_configure(context):
 
 
     # TODO: fix
-    if context['name'] == "curl" and platform.system() == "Darwin":
+    if ctx['name'] == "curl" and platform.system() == "Darwin":
         l.append("--with-secure-transport")
     else:
         l.append("--with-openssl")
 
     cmd = " ".join(l)
-    run_shell(context, cmd)
+    run_shell(ctx, cmd)
 
 
 #### dispatch functions
 
 
-def make_build(context):
-    name = context['name']
-    build_dir = context['build_dir']
+def make_build(ctx):
+    name = ctx['name']
+    build_dir = ctx['build_dir']
     cores = os.cpu_count()
 
-    if check_stamp(context, "configure"):
-        do_configure(context)
-        stamp(context, 'configure')
+    if check_stamp(ctx, "configure"):
+        do_configure(ctx)
+        stamp(ctx, 'configure')
 
-    run(context, 'make',"-j{}".format(cores))
+    run(ctx, 'make',"-j{}".format(cores))
 
-def cmake_build(context):
-    static = context['static']
-    resolver = context['build_args_resolver']
-    options = context['build_options']
-    cmake_options = context['cmake_build_options']
-    deps = context['deps']
+def cmake_build(ctx):
+    static = ctx['static']
+    resolver = ctx['build_args_resolver']
+    options = ctx['build_options']
+    cmake_options = ctx['cmake_build_options']
+    deps = ctx['deps']
 
     flags = {
-        'CMAKE_INSTALL_PREFIX' : context['install_dir'],
+        'CMAKE_INSTALL_PREFIX' : ctx['install_dir'],
         'CMAKE_BUILD_TYPE': 'Release',
     }
 
@@ -410,7 +422,7 @@ def cmake_build(context):
     library_path = []
     if deps:
         for name in deps:
-            install_dir = get_install_dir(context, name)
+            install_dir = get_install_dir(ctx, name)
             include_path.append("{}/include".format(install_dir))
             library_path.append("{}/lib".format(install_dir))
 
@@ -422,7 +434,7 @@ def cmake_build(context):
        flags['CMAKE_POSITION_INDEPENDENT_CODE'] = 'TRUE'
 
     args = []
-    args.extend(context['build_args'])
+    args.extend(ctx['build_args'])
 
     flags.update(cmake_options)
     flags.update(options)
@@ -430,15 +442,15 @@ def cmake_build(context):
 
     rargs = [resolver(a) for a in args]
 
-    run(context, 'cmake', '-G Ninja', rargs, '..')
-    run(context, 'ninja')
+    run(ctx, 'cmake', '-G Ninja', rargs, '..')
+    run(ctx, 'ninja')
 
 
-def install_command(context):
-    install_dir = context['install_dir']
-    install_command = context['install_command']
+def install_command(ctx):
+    install_dir = ctx['install_dir']
+    install_command = ctx['install_command']
     cmd = Template(install_command).safe_substitute(install_dir = install_dir)
-    run_shell(context,cmd)
+    run_shell(ctx,cmd)
 
 
 download_dispatch = {
@@ -468,11 +480,11 @@ install_dispatch = {
 #### utility functions
 
 
-def run(context, *args):
-    run_env(context, None, *args)
+def run(ctx, *args):
+    run_env(ctx, None, *args)
 
-def run_env(context, env, *args):
-    logfile = context['logfile']
+def run_env(ctx, env, *args):
+    logfile = ctx['logfile']
     l = []
     for e in args:
         if isinstance(e,list):
@@ -483,20 +495,20 @@ def run_env(context, env, *args):
     print(' '.join(l))
     subprocess.check_call(l, shell=False, stdout=logfile, stderr=logfile, env=env)
 
-def run_shell(context,cmd):
-    logfile = context['logfile']
+def run_shell(ctx,cmd):
+    logfile = ctx['logfile']
     print(cmd)
     subprocess.check_call(cmd, shell=True, stdout=logfile, stderr=logfile)
 
-def fetch(context, url):
+def fetch(ctx, url):
     print("fetch {}".format(url))
-    run(context,'curl','-OL','-s',url)
+    run(ctx,'curl','-OL','-s',url)
 
-def unpack(context, src_path, dest_path):
+def unpack(ctx, src_path, dest_path):
      path = get_package_path(src_path)
      ext = get_extension(path)
      if ext == '.gz' or ext == '.xz' or ext == '.tgz':
-        run(context,'tar','xf',path,'-C',dest_path)
+        run(ctx,'tar','xf',path,'-C',dest_path)
      else: 
         raise Exception("unsupported extension: {}".format(ext))
 
@@ -556,9 +568,9 @@ def symlink(src,dst):
     print("symlink {}->{}".format(dst,src))
     os.symlink(src, dst)
 
-def check_stamp(context, stamp_name):
-    name = context['name']
-    stamp_dir = context['stamp_dir']
+def check_stamp(ctx, stamp_name):
+    name = ctx['name']
+    stamp_dir = ctx['stamp_dir']
     stamp_path = get_stamp_path(stamp_dir, stamp_name)
     stamped = os.path.isfile(stamp_path)
     if stamped:
@@ -567,37 +579,37 @@ def check_stamp(context, stamp_name):
     do = not stamped
 
     if do:
-        print("STAGE {}".format(stamp_name))
+        print(f"\nSTAGE {stamp_name.upper()}\n")
 
     return do
 
-def stamp(context, stage):
-    stamp_dir = context['stamp_dir']
+def stamp(ctx, stage):
+    stamp_dir = ctx['stamp_dir']
     path = get_stamp_path(stamp_dir, stage)
     mkdirs(os.path.dirname(path))
     print("stamp {} at path {}".format(stage, path))
     open(path, "w+")
 
-def clear_stamp(context, stage):
-    stamp_dir = context['stamp_dir']
+def clear_stamp(ctx, stage):
+    stamp_dir = ctx['stamp_dir']
     path = get_stamp_path(stamp_dir, stage)
     if os.path.exists(path):
         print("clear stamp {} at path {}".format(stage, path))
         os.remove(path)
 
-def clear_at_stage(context, stage):
+def clear_at_stage(ctx, stage):
     index = stages.index(stage)
     clear_list = stages[index:]
     for stage in clear_list:
-        clear_stamp(context, stage)
+        clear_stamp(ctx, stage)
 
-def resolve_stamps(context):
-    if (context['reset']):
-        clear_at_stage(context, 'download')
-    elif (context['rebuild']):
-        clear_at_stage(context, 'build_pre')
-    elif (context['reinstall']):
-        clear_at_stage(context, 'install')
+def resolve_stamps(ctx):
+    if (ctx['reset']):
+        clear_at_stage(ctx, 'download')
+    elif (ctx['rebuild']):
+        clear_at_stage(ctx, 'build_pre')
+    elif (ctx['reinstall']):
+        clear_at_stage(ctx, 'install')
 
 def get_stamp_path(stamp_dir, stage):
     return "{}/{}.stamp".format(stamp_dir,stage)
@@ -627,25 +639,21 @@ def resolve_url(config, url):
     version = get_config_default(config, 'version')
     return Template(url).safe_substitute(version = version)
 
-def get_install_source_dir(context):
-    unpack_type = context['unpack_type']
-    build_dir = context['build_dir']
-    download_dir = context['download_dir']
+def get_install_source_dir(ctx):
+    unpack_type = ctx['unpack_type']
+    build_dir = ctx['build_dir']
+    download_dir = ctx['download_dir']
     return get_package_dir(build_dir) if unpack_type else download_dir
 
-def get_config(context, name):
-    if not name:
-        return context['config']
-    matches = [x for x in context['configs'] if x['name'] == name]
-    if len(matches)>1:
-        raise Exception("multiple items with same name {}".format(name))
-    return matches[0]
+def get_config(ctx, name):
+    packages = ctx['packages']
+    return packages[name]
 
-def get_install_dir(context, name):
-    config = get_config(context, name)
+def get_install_dir(ctx, name):
+    config = get_config(ctx, name)
 
-    install_root_dir = context['install_root_dir']
-    install_root_type = context['install_root_type']
+    install_root_dir = ctx['install_root_dir']
+    install_root_type = ctx['install_root_type']
     version = config['version']
     mode = 'release'
 
@@ -682,33 +690,33 @@ class CopyTree:
                     symlink(src_path, dst_path)
 
 class Resolver:
-    def __init__(self, context, resolver):
+    def __init__(self, ctx, resolver):
         self.pattern = re.compile(r'\$([_a-z][_a-z0-9]*)')
-        self.context = context
+        self.ctx = ctx
         self.resolver = resolver
 
     def __call__(self, s):
-        return re.sub(self.pattern, lambda m: self.resolver(self,self.context,m), s); 
+        return re.sub(self.pattern, lambda m: self.resolver(self,self.ctx,m), s); 
 
-def args_resolver(self, context, match):
+def args_resolver(self, ctx, match):
     key = match.group(1)
     #print("KEY:",key)
     m = re.search("^([a-z0-9]+)_dir", key)
     if m:
         lib_name = m.group(1)
-        d = get_install_dir(self.context, lib_name)
+        d = get_install_dir(self.ctx, lib_name)
         return d
     if key == 'cores':
         return os.cpu_count()
     raise Exception("bad variable: {}".format(key))
 
-def env_resolver(self, context, match):
+def env_resolver(self, ctx, match):
     key = match.group(1)
     #print("KEY:",key)
     m = re.search("^([a-z0-9]+)_dir", key)
     if m:
         lib_name = m.group(1)
-        d = get_install_dir(self.context, lib_name)
+        d = get_install_dir(self.ctx, lib_name)
         return d
     raise Exception("bad variable: {}".format(key))
 
