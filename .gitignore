@@ -1,10 +1,4 @@
 .DS_Store
-out
-lib
-*.o
-*.o.dep
-.ninja_deps
-.ninja_log
 tags
 *.pyc
 *.pyo
@@ -12,12 +6,5 @@ tags
 *.wal
 *.duckdb
 __pycache__/
-.ipynb_checkpoints/
-node_modules
+*.egg-info/
 
-data/fasta/large
-data/vcf/large
-experiments
-backup/
-test_scripts
-notes
