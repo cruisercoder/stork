@@ -1,9 +1,13 @@
 
-<meta property="og:image" content="https://raw.githubusercontent.com/cruisercoder/stork/main/stork.png">
+<div align="center">
+  <picture>
+    <img alt="stork logo" content="https://raw.githubusercontent.com/cruisercoder/stork/main/stork.png">
+  </picture>
+</div>
+<br>
+
 
 # stork
-
-<img src="stork.png" alt="stork logo" width="100" height="100" />
 
 A minimal source package installer in zero depedency python.
 
