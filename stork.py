@@ -199,7 +199,7 @@ def stork_single(name, packages, config, context, profiles):
 
     log_file = ctx['logfile'] = log_open(log_path)
     log_file.write(f"loggin enabled: {enable_log}\n")
-    log_file.close()
+    #log_file.close()
 
 
     do_package(ctx)
