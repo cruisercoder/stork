@@ -1,11 +1,45 @@
 # stork
 
-A simple but flexible package installer.
+A minimal source package installer in zero depedency python.
+
+This is intended to help with building and installing source code
+libraries when custom configuration, control, and placement is needed.
+This use case is between one-off scripts for each library and a fully
+fleged package manangement system. This script allows for rapid
+experimentation with new libraries by caching results at each stage
+of the installation.
+
+Example:
+
+Package definitions are stored at the root of the repo tree (stork.toml):
+
+```toml
+[fmt]
+version = "12.2.1"
+profile = "library"
+download_url = "https://github.com/fmtlib/fmt/archive/$version.tar.gz"
+build_type = "cmake"
+static = true
+```
+
+This command, when executed in the root of the repo, will
+download, unpack, build, and install the library in the
+lib directory by default:
+
+```sh
+stork fmt
+```
+
+Package artifacts, such as the download, build directory, and other artifacts
+are stored in $HOME/.cache/stork. The stamp files that mark completion
+of each stage (clearable with --reset, --rebuild, and --reinstall) are also
+stored there.
+
 
 ## general notes
 
 The build artifacts are kept external to the develoment workspace in
-~/.third_party_lib. This prevent redundant downloads in either the source tree
+~/.cache/stork. This prevent redundant downloads in either the source tree
 or in the build directories. Within the third_party_lib directory, there is a
 download directory, a build directory and a log directory. 
 
@@ -25,8 +59,7 @@ in a .stamp subdirectory.
 Misc Notes:
 
 - stork.py currently does not require additional dependencies (python or otherwise)
-- file based configration typically comes from a file called
-- stork.toml in cwd
+- file based configration typically comes from a file called stork.toml in cwd
 - logs of the install are stored in ~/.third_party_lib/log (if enabled)
 
 ## install with pip
