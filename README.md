@@ -1,6 +1,6 @@
 # stork
 
-<img src="stork.webp" alt="stork logo" width="100" height="100" />
+<img src="stork.png" alt="stork logo" width="100" height="100" />
 
 A minimal source package installer in zero depedency python.
 
