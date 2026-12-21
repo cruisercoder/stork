@@ -1,7 +1,5 @@
-<meta property="og:title" content="Stork">
-<meta property="og:description" content="A minimal source package installer in zero depedency python">
-<meta property="og:image" content="https://cruisercoder.github.io/stork/stork.png">
-<meta property="og:type" content="website">
+
+<meta property="og:image" content="https://raw.githubusercontent.com/cruisercoder/stork/main/stork.png">
 
 # stork
 
