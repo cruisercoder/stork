@@ -34,15 +34,16 @@ profiles = {
 
 def main():
     parser = argparse.ArgumentParser(
-        prog='install',
-        description='3rd party lib installer')
+        prog='stork',
+        description='minimal python package installer')
 
     parser.add_argument(
         "-c", "--config",
         type=Path,
         default="stork.toml",
         help="Path to configuration file (default: %(default)s)")
-    parser.add_argument('--show', action='store_true', help='show command output instead of file log')
+    parser.add_argument('-o','--out', help='set output directory')
+    parser.add_argument('-s','--show', action='store_true', help='show command output instead of file log')
     parser.add_argument('--reinstall', action='store_true', help='reinstall package')
     parser.add_argument('--rebuild', action='store_true', help='rebuild package')
     parser.add_argument('--reset', action='store_true', help='reset all install steps for a package')
@@ -55,6 +56,7 @@ def main():
     context = {
         'config': args.config,
         'names': args.names,
+        'out': args.out,
         'show': args.show,
         'reinstall': args.reinstall,
         'rebuild': args.rebuild,
@@ -125,7 +127,12 @@ def stork_single(name, packages, config, context, profiles):
     build_root_dir = "{}/{}".format(tpl_root_dir,"build")
     build_dir = "{}/{}/{}/{}".format(build_root_dir, name, version, mode)
     install_root_type = conf['install_root_type']
-    install_root_dir = Template(conf['install_root_dir']).safe_substitute(home = home, workspace = workspace_dir);
+
+    if context['out']:
+        install_root_dir = (Path(workspace_dir) / context['out']).resolve()
+        print(install_root_dir)
+    else:
+        install_root_dir = Template(conf['install_root_dir']).safe_substitute(home = home, workspace = workspace_dir);
 
     unpack_type = None
     if is_archive(download_url):
@@ -142,6 +149,7 @@ def stork_single(name, packages, config, context, profiles):
 
     ctx = {
         'name': name,
+        'workspace_dir': workspace_dir,
         'config': conf,
         'packages': packages,
         'reset': context['reset'],
@@ -196,6 +204,7 @@ def do_package(ctx):
     name = ctx['name']
     build_dir = ctx['build_dir']
     build_subdir = ctx['build_subdir']
+    download_dir = ctx['download_dir']
     install_dir = ctx['install_dir']
     install_type = ctx['install_type']
     install_root_type = ctx['install_root_type']
@@ -220,6 +229,12 @@ def do_package(ctx):
     if check_stamp(ctx, "install"):
         do_install(ctx)
         stamp(ctx,'install')
+
+    print(f"\nSUMMARY for {name}\n")
+    print("download dir:   {}".format(download_dir))
+    print("build dir:      {}".format(build_dir))
+    print("install dir:    {}".format(install_dir))
+    print("\n")
 
 def do_download(ctx):
     name = ctx['name']
@@ -302,8 +317,11 @@ def do_install(ctx):
     install_type = ctx['install_type']
     install_root_type = ctx['install_root_type']
 
+    # ensure install_dir directory exists
     if install_root_type == "separate":
         remkdirs(install_dir)
+    else:
+        mkdirs(install_dir)
 
     if install_type:
         chdir(get_install_source_dir(ctx))
@@ -313,7 +331,6 @@ def do_install(ctx):
     else:
         print("no install step")
 
-    print("library named {} installed at {}".format(name,install_dir))
 
 def download_http(ctx):
     for url in ctx['download_url']:
