@@ -185,6 +185,7 @@ def stork_single(name, packages, config, context, profiles):
         'install_copy_map_source': get_config_default(conf, 'install_copy_map_source', None),
         'static': get_config_default(conf,'static', False),
         'deps': get_config_default(conf, 'deps', []),
+        'log_file': None,
     }
 
     resolve_stamps(ctx)
@@ -195,7 +196,11 @@ def stork_single(name, packages, config, context, profiles):
     enable_log = ctx['enable_log']
     log_dir = ctx['log_dir'] = "{}/log".format(tpl_root_dir)
     log_path = ctx['log_path'] = "{}/{}.log".format(log_dir, name)
-    ctx['logfile'] = log_open(log_path) if enable_log else None
+
+    log_file = ctx['logfile'] = log_open(log_path)
+    log_file.write(f"loggin enabled: {enable_log}\n")
+    log_file.close()
+
 
     do_package(ctx)
 
@@ -206,7 +211,7 @@ def do_package(ctx):
     build_subdir = ctx['build_subdir']
     download_dir = ctx['download_dir']
     install_dir = ctx['install_dir']
-    log_dir = ctx['log_dir']
+    log_path = ctx['log_path']
     install_type = ctx['install_type']
     install_root_type = ctx['install_root_type']
     build_pre_command = ctx['build_pre_command']
@@ -235,7 +240,7 @@ def do_package(ctx):
     print("download dir:   {}".format(download_dir))
     print("build dir:      {}".format(build_dir))
     print("install dir:    {}".format(install_dir))
-    print("log dir:        {}".format(log_dir))
+    print("log file:       {}".format(log_path))
     print("\n")
 
 def do_download(ctx):
@@ -519,6 +524,7 @@ def run(ctx, *args):
     run_env(ctx, None, *args)
 
 def run_env(ctx, env, *args):
+    log_path = ctx['log_path']
     logfile = ctx['logfile']
     l = []
     for e in args:
@@ -528,7 +534,13 @@ def run_env(ctx, env, *args):
            l.append(e)
 
     print(' '.join(l))
-    subprocess.check_call(l, shell=False, stdout=logfile, stderr=logfile, env=env)
+    #subprocess.check_call(l, shell=False, stdout=logfile, stderr=logfile, env=env)
+
+    with open(log_path, "a", encoding="utf-8") as logfile:
+        subprocess.check_call(
+            l, shell=False, stdout=logfile, stderr=subprocess.STDOUT, env=env
+        )
+
 
 def run_shell(ctx,cmd):
     logfile = ctx['logfile']
