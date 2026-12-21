@@ -206,6 +206,7 @@ def do_package(ctx):
     build_subdir = ctx['build_subdir']
     download_dir = ctx['download_dir']
     install_dir = ctx['install_dir']
+    log_dir = ctx['log_dir']
     install_type = ctx['install_type']
     install_root_type = ctx['install_root_type']
     build_pre_command = ctx['build_pre_command']
@@ -234,6 +235,7 @@ def do_package(ctx):
     print("download dir:   {}".format(download_dir))
     print("build dir:      {}".format(build_dir))
     print("install dir:    {}".format(install_dir))
+    print("log dir:        {}".format(log_dir))
     print("\n")
 
 def do_download(ctx):

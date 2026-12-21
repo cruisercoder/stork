@@ -3,11 +3,11 @@
 A minimal source package installer in zero depedency python.
 
 This is intended to help with building and installing source code
-libraries when custom configuration, control, and placement is needed.
-This use case is between one-off scripts for each library and a fully
-fleged package manangement system. This script allows for rapid
-experimentation with new libraries by caching results at each stage
-of the installation.
+libraries when custom configuration, control, visibility, and 
+placement is needed.  This use case is between one-off scripts 
+for each library and a fully fleged package manangement system. 
+This script allows for rapid experimentation with new libraries
+by caching results at each stage of the installation.
 
 Example:
 
