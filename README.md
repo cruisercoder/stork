@@ -1,7 +1,7 @@
 
 # stork
 
-<img alt="stork logo" content="https://raw.githubusercontent.com/cruisercoder/stork/main/stork.png">
+<img alt="stork logo" content="https://raw.githubusercontent.com/cruisercoder/stork/main/stork.png"/>
 
 A minimal source package installer in zero depedency python.
 
