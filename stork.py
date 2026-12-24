@@ -33,6 +33,7 @@ profiles = {
 }
 
 def main():
+
     parser = argparse.ArgumentParser(
         prog='stork',
         description='minimal python package installer')
@@ -62,7 +63,8 @@ def main():
         'rebuild': args.rebuild,
         'reset': args.reset,
         'enable': args.enable,
-        'workspace_dir': get_workspace_dir()
+        'workspace_dir': get_workspace_dir(),
+        'program_dir': get_program_dir()
     }
 
     config_path = args.config
@@ -197,8 +199,8 @@ def stork_single(name, packages, config, context, profiles):
     log_dir = ctx['log_dir'] = "{}/log".format(tpl_root_dir)
     log_path = ctx['log_path'] = "{}/{}.log".format(log_dir, name)
 
-    log_file = ctx['logfile'] = log_open(log_path)
-    log_file.write(f"loggin enabled: {enable_log}\n")
+    logfile = ctx['logfile'] = log_open(log_path)
+    logfile.write(f"logging to file: {enable_log}\n")
     #log_file.close()
 
 
@@ -534,17 +536,14 @@ def run_env(ctx, env, *args):
            l.append(e)
 
     print(' '.join(l))
-    #subprocess.check_call(l, shell=False, stdout=logfile, stderr=logfile, env=env)
-
-    with open(log_path, "a", encoding="utf-8") as logfile:
-        subprocess.check_call(
-            l, shell=False, stdout=logfile, stderr=subprocess.STDOUT, env=env
-        )
+    logfile.flush()
+    subprocess.check_call(l, shell=False, stdout=logfile, stderr=logfile, env=env)
 
 
 def run_shell(ctx,cmd):
     logfile = ctx['logfile']
     print(cmd)
+    logfile.flush();
     subprocess.check_call(cmd, shell=True, stdout=logfile, stderr=logfile)
 
 def fetch(ctx, url):
@@ -790,6 +789,12 @@ def source_path_map(s):
     elif s.endswith(".c") or s.endswith(".cc") or s.endswith("cpp"):
         return s if s.startswith("src") else os.path.join("src",s)
     return s
+
+def get_program_dir():
+    arg0 = sys.argv[0];
+    path = Path(arg0).resolve();
+    dir = path.parent
+    return dir
 
 if __name__ == "__main__":
     main()
